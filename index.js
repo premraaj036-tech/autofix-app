@@ -1,14 +1,14 @@
 /**
- * autofix-app — Phase 2 (first real language: Python).
+ * autofix-app — Phase 3 (multiple languages).
  *
  * On every PR open/update:
- *   1. Create a Check Run (in_progress) — this is the real Checks-tab UI a plain Action can't make.
+ *   1. Create a Check Run (in_progress) — the real Checks-tab UI a plain Action can't make.
  *   2. Clone the PR's branch.
- *   3. Run `black` (a Python auto-formatter) on any .py files.
- *   4. If it changed anything, commit + push the fix back to the PR branch.
+ *   3. For each language this bot knows, auto-fix any matching files.
+ *   4. If anything changed, commit + push the fix back to the PR branch.
  *   5. Complete the Check Run with a summary of what happened.
  *
- * More languages get added the same way, one at a time, once this one is proven working.
+ * Adding a language = adding one entry to LINTERS below.
  */
 
 const { execSync } = require("child_process");
@@ -16,19 +16,46 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const PRETTIER_BIN = path.join(__dirname, "node_modules", ".bin", "prettier");
+
 function run(cmd, cwd) {
   return execSync(cmd, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
 }
 
-function listPythonFiles(dir) {
+function quote(file) {
+  return `"${file}"`;
+}
+
+// One entry per language. `match` decides which files belong to it; `fix` is the command
+// that auto-formats those files in place.
+const LINTERS = [
+  {
+    language: "Python",
+    match: (f) => f.endsWith(".py"),
+    fix: (files, repoDir) => run(`black ${files.map(quote).join(" ")}`, repoDir),
+  },
+  {
+    language: "JavaScript/TypeScript",
+    match: (f) => /\.(js|jsx|ts|tsx)$/.test(f),
+    fix: (files, repoDir) => run(`"${PRETTIER_BIN}" --write ${files.map(quote).join(" ")}`, repoDir),
+  },
+  {
+    language: "JSON/CSS",
+    match: (f) => /\.(json|css|scss)$/.test(f),
+    fix: (files, repoDir) => run(`"${PRETTIER_BIN}" --write ${files.map(quote).join(" ")}`, repoDir),
+  },
+];
+
+const SKIP_DIRS = new Set([".git", "node_modules", "venv", "__pycache__", "dist", "build"]);
+
+function listAllFiles(dir) {
   const results = [];
-  const skip = new Set([".git", "node_modules", "venv", "__pycache__"]);
   (function walk(current) {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-      if (skip.has(entry.name)) continue;
+      if (SKIP_DIRS.has(entry.name)) continue;
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith(".py")) results.push(full);
+      else results.push(full);
     }
   })(dir);
   return results;
@@ -51,7 +78,7 @@ module.exports = (app) => {
           status: "in_progress",
           output: {
             title: "autofix-bot is scanning this PR",
-            summary: "Looking for Python files to auto-format...",
+            summary: "Looking for files to auto-fix...",
           },
         })
       );
@@ -68,29 +95,37 @@ module.exports = (app) => {
         run(`git clone --branch "${branch}" --single-branch --depth 1 "${remote}" repo`, tmpDir);
         const repoDir = path.join(tmpDir, "repo");
 
-        const pyFiles = listPythonFiles(repoDir);
+        const allFiles = listAllFiles(repoDir);
+        const linesForSummary = [];
+        let touchedAnything = false;
 
-        if (pyFiles.length === 0) {
-          summary = "No Python files found in this PR. (More languages are on the way.)";
+        for (const linter of LINTERS) {
+          const matching = allFiles.filter(linter.match);
+          if (matching.length === 0) continue;
+
+          linter.fix(matching, repoDir);
+          linesForSummary.push(`- **${linter.language}**: checked ${matching.length} file(s)`);
+        }
+
+        const status = run("git status --porcelain", repoDir).trim();
+
+        if (linesForSummary.length === 0) {
+          summary = "No files found in this PR that autofix-bot currently knows how to lint. (More languages are on the way.)";
+        } else if (status === "") {
+          summary = `Checked the following — already clean, nothing to fix:\n\n${linesForSummary.join("\n")}`;
         } else {
-          run(`black ${pyFiles.map((f) => `"${f}"`).join(" ")}`, repoDir);
-          const status = run("git status --porcelain", repoDir).trim();
+          touchedAnything = true;
+          run('git config user.name "autofix-bot"', repoDir);
+          run('git config user.email "autofix-bot@users.noreply.github.com"', repoDir);
+          run("git add -A", repoDir);
+          run('git commit -m "autofix-bot: auto-format files"', repoDir);
+          run(`git push origin HEAD:"${branch}"`, repoDir);
 
-          if (status === "") {
-            summary = `Checked ${pyFiles.length} Python file(s) — already clean, nothing to fix.`;
-          } else {
-            run('git config user.name "autofix-bot"', repoDir);
-            run('git config user.email "autofix-bot@users.noreply.github.com"', repoDir);
-            run("git add -A", repoDir);
-            run('git commit -m "autofix-bot: auto-format Python with black"', repoDir);
-            run(`git push origin HEAD:"${branch}"`, repoDir);
-
-            const changedFiles = status
-              .split("\n")
-              .map((line) => line.slice(3))
-              .join("\n- ");
-            summary = `Auto-formatted and pushed fixes for:\n\n- ${changedFiles}`;
-          }
+          const changedFiles = status
+            .split("\n")
+            .map((line) => line.slice(3))
+            .join("\n- ");
+          summary = `Auto-fixed and pushed:\n\n- ${changedFiles}\n\nScanned:\n\n${linesForSummary.join("\n")}`;
         }
       } catch (err) {
         conclusion = "failure";
