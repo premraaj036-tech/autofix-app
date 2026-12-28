@@ -6,6 +6,7 @@ FROM node:18-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
         git \
         golang-go \
         python3 \
