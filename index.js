@@ -54,9 +54,12 @@ const LINTERS = [
     match: (f) => f.endsWith(".php"),
     fix: (files, repoDir) => {
       try {
-        run(`php-cs-fixer fix --rules=@PSR12 --quiet ${files.map(quote).join(" ")}`, repoDir);
-      } catch (_) {
-        // php-cs-fixer exits non-zero on some edge cases even after fixing; ignore.
+        run(`php-cs-fixer fix --rules=@PSR12 ${files.map(quote).join(" ")}`, repoDir);
+      } catch (err) {
+        // TEMPORARY (debugging): surface the real error instead of swallowing it, so we can
+        // see why php-cs-fixer isn't producing the fix we expect.
+        const details = (err.stderr || err.stdout || err.message || "").toString();
+        throw new Error(`php-cs-fixer failed:\n${details}`);
       }
     },
   },
