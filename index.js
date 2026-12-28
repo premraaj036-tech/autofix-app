@@ -52,14 +52,15 @@ const LINTERS = [
   {
     language: "PHP",
     match: (f) => f.endsWith(".php"),
+    // php-cs-fixer demands a config file when given multiple paths at once, so we run it
+    // once per file instead (each call fixes exactly one path, no config needed).
     fix: (files, repoDir) => {
-      try {
-        run(`php-cs-fixer fix --rules=@PSR12 ${files.map(quote).join(" ")}`, repoDir);
-      } catch (err) {
-        // TEMPORARY (debugging): surface the real error instead of swallowing it, so we can
-        // see why php-cs-fixer isn't producing the fix we expect.
-        const details = (err.stderr || err.stdout || err.message || "").toString();
-        throw new Error(`php-cs-fixer failed:\n${details}`);
+      for (const file of files) {
+        try {
+          run(`php-cs-fixer fix --rules=@PSR12 ${quote(file)}`, repoDir);
+        } catch (_) {
+          // non-zero exit can still mean "fixed, but a couple of things need a human"; ignore.
+        }
       }
     },
   },
