@@ -50,6 +50,17 @@ const LINTERS = [
     fix: (files, repoDir) => run(`gofmt -w ${files.map(quote).join(" ")}`, repoDir),
   },
   {
+    language: "PHP",
+    match: (f) => f.endsWith(".php"),
+    fix: (files, repoDir) => {
+      try {
+        run(`php-cs-fixer fix --rules=@PSR12 --quiet ${files.map(quote).join(" ")}`, repoDir);
+      } catch (_) {
+        // php-cs-fixer exits non-zero on some edge cases even after fixing; ignore.
+      }
+    },
+  },
+  {
     language: "Ruby",
     match: (f) => f.endsWith(".rb"),
     // `-a` auto-corrects what it safely can; rubocop exits non-zero when issues remain

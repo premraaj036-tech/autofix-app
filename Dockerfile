@@ -12,8 +12,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 \
         python3-pip \
         ruby-full \
+        php-cli \
+        php-mbstring \
+        php-xml \
+        curl \
+        ca-certificates \
     && pip3 install --break-system-packages black \
     && gem install rubocop --no-document \
+    && curl -L https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/releases/download/v3.64.0/php-cs-fixer.phar -o /usr/local/bin/php-cs-fixer \
+    && chmod +x /usr/local/bin/php-cs-fixer \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
