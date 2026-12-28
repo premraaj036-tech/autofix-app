@@ -1,23 +1,49 @@
 /**
- * autofix-app — Phase 1 skeleton.
+ * autofix-app — Phase 2 (first real language: Python).
  *
- * This is a real GitHub App (not a plain Action), so unlike autofix-bot's GITHUB_TOKEN,
- * it CAN create a Check Run that shows up in the PR's "Checks" tab.
+ * On every PR open/update:
+ *   1. Create a Check Run (in_progress) — this is the real Checks-tab UI a plain Action can't make.
+ *   2. Clone the PR's branch.
+ *   3. Run `black` (a Python auto-formatter) on any .py files.
+ *   4. If it changed anything, commit + push the fix back to the PR branch.
+ *   5. Complete the Check Run with a summary of what happened.
  *
- * Phase 1 goal: prove the whole pipeline works end-to-end —
- *   webhook received -> authenticated as the App -> Check Run created -> Check Run completed.
- * It does not lint anything yet. That comes in Phase 2, once this skeleton is confirmed working.
+ * More languages get added the same way, one at a time, once this one is proven working.
  */
+
+const { execSync } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+function run(cmd, cwd) {
+  return execSync(cmd, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
+}
+
+function listPythonFiles(dir) {
+  const results = [];
+  const skip = new Set([".git", "node_modules", "venv", "__pycache__"]);
+  (function walk(current) {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (skip.has(entry.name)) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".py")) results.push(full);
+    }
+  })(dir);
+  return results;
+}
 
 module.exports = (app) => {
   app.on(
     ["pull_request.opened", "pull_request.synchronize", "pull_request.reopened"],
     async (context) => {
       const pr = context.payload.pull_request;
+      const owner = context.payload.repository.owner.login;
+      const repo = context.payload.repository.name;
+      const branch = pr.head.ref;
       const headSha = pr.head.sha;
 
-      // Step 1: tell GitHub we're working on it. This is what makes the yellow
-      // "in progress" dot appear next to the PR's commit / in the Checks tab.
       const { data: checkRun } = await context.octokit.checks.create(
         context.repo({
           name: "autofix-bot",
@@ -25,24 +51,62 @@ module.exports = (app) => {
           status: "in_progress",
           output: {
             title: "autofix-bot is scanning this PR",
-            summary: "Hang tight — this is the GitHub App skeleton (Phase 1), so it doesn't lint anything yet.",
+            summary: "Looking for Python files to auto-format...",
           },
         })
       );
 
-      // Step 2: (Phase 2 will actually lint/fix files here.) For now, just mark it done
-      // so we can confirm the full Check Run lifecycle works.
+      let summary;
+      let conclusion = "success";
+      let tmpDir;
+
+      try {
+        const { token } = await context.octokit.auth({ type: "installation" });
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "autofix-"));
+        const remote = `https://x-access-token:${token}@github.com/${owner}/${repo}.git`;
+
+        run(`git clone --branch "${branch}" --single-branch --depth 1 "${remote}" repo`, tmpDir);
+        const repoDir = path.join(tmpDir, "repo");
+
+        const pyFiles = listPythonFiles(repoDir);
+
+        if (pyFiles.length === 0) {
+          summary = "No Python files found in this PR. (More languages are on the way.)";
+        } else {
+          run(`black ${pyFiles.map((f) => `"${f}"`).join(" ")}`, repoDir);
+          const status = run("git status --porcelain", repoDir).trim();
+
+          if (status === "") {
+            summary = `Checked ${pyFiles.length} Python file(s) — already clean, nothing to fix.`;
+          } else {
+            run('git config user.name "autofix-bot"', repoDir);
+            run('git config user.email "autofix-bot@users.noreply.github.com"', repoDir);
+            run("git add -A", repoDir);
+            run('git commit -m "autofix-bot: auto-format Python with black"', repoDir);
+            run(`git push origin HEAD:"${branch}"`, repoDir);
+
+            const changedFiles = status
+              .split("\n")
+              .map((line) => line.slice(3))
+              .join("\n- ");
+            summary = `Auto-formatted and pushed fixes for:\n\n- ${changedFiles}`;
+          }
+        }
+      } catch (err) {
+        conclusion = "failure";
+        summary = `Something went wrong while scanning this PR:\n\n\`\`\`\n${err.message}\n\`\`\``;
+      } finally {
+        if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+
       await context.octokit.checks.update(
         context.repo({
           check_run_id: checkRun.id,
           status: "completed",
-          conclusion: "success",
+          conclusion,
           output: {
-            title: "Skeleton check passed",
-            summary:
-              "✅ The GitHub App successfully created and completed a real Check Run.\n\n" +
-              "This proves authentication, webhooks, and the Checks API all work end-to-end. " +
-              "Actual linting/auto-fix logic comes in the next phase.",
+            title: conclusion === "success" ? "Scan complete" : "Scan failed",
+            summary,
           },
         })
       );
