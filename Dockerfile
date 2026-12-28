@@ -7,7 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         golang-go \
         python3 \
         python3-pip \
+        ruby-full \
     && pip3 install --break-system-packages black \
+    && gem install rubocop --no-document \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

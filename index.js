@@ -49,6 +49,19 @@ const LINTERS = [
     match: (f) => f.endsWith(".go"),
     fix: (files, repoDir) => run(`gofmt -w ${files.map(quote).join(" ")}`, repoDir),
   },
+  {
+    language: "Ruby",
+    match: (f) => f.endsWith(".rb"),
+    // `-a` auto-corrects what it safely can; rubocop exits non-zero when issues remain
+    // (even after fixing some), so we don't treat that as a hard failure here.
+    fix: (files, repoDir) => {
+      try {
+        run(`rubocop -a ${files.map(quote).join(" ")}`, repoDir);
+      } catch (_) {
+        // non-zero exit just means some issues couldn't be auto-fixed; that's fine.
+      }
+    },
+  },
 ];
 
 const SKIP_DIRS = new Set([".git", "node_modules", "venv", "__pycache__", "dist", "build"]);
