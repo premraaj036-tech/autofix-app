@@ -2,6 +2,9 @@
 # auto-fix files with. Adding a new language later = adding one more apt-get/pip line here.
 FROM node:18-slim
 
+# Stops `ruby-full` (which pulls in tzdata) from hanging the build asking for a timezone.
+ENV DEBIAN_FRONTEND=noninteractive
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         golang-go \
