@@ -44,6 +44,11 @@ const LINTERS = [
     match: (f) => /\.(json|css|scss)$/.test(f),
     fix: (files, repoDir) => run(`"${PRETTIER_BIN}" --write ${files.map(quote).join(" ")}`, repoDir),
   },
+  {
+    language: "Go",
+    match: (f) => f.endsWith(".go"),
+    fix: (files, repoDir) => run(`gofmt -w ${files.map(quote).join(" ")}`, repoDir),
+  },
 ];
 
 const SKIP_DIRS = new Set([".git", "node_modules", "venv", "__pycache__", "dist", "build"]);
