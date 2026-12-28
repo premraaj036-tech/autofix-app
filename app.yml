@@ -1,0 +1,11 @@
+# This file pre-fills the "Register GitHub App" setup page (Probot's manifest flow).
+# You won't edit this by hand before first run — the setup wizard reads it automatically.
+default_permissions:
+  checks: write
+  pull_requests: read
+  contents: read
+default_events:
+  - pull_request
+name: autofix-app
+description: GitHub App version of autofix-bot — posts real Check Run results on PRs.
+public: false
