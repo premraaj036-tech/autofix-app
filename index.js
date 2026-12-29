@@ -76,10 +76,13 @@ const LINTERS = [
     // (confirmed from the Docker build log's own "You can invoke the tool using the
     // following command: dotnet-csharpier" line) — that mismatch, not a PATH problem, is why
     // runtime calls were failing with "csharpier: not found".
+    // This version's CLI also has no `format` subcommand — it takes the path directly
+    // (confirmed by the real error: "There was no file or directory found at format",
+    // i.e. it tried to treat the literal word "format" as the path).
     fix: (files, repoDir) => {
       for (const file of files) {
         try {
-          run(`dotnet-csharpier format ${quote(file)}`, repoDir);
+          run(`dotnet-csharpier ${quote(file)}`, repoDir);
         } catch (err) {
           // TEMPORARY (debugging): surface the real error instead of swallowing it.
           const details = (err.stderr || err.stdout || err.message || "").toString();
