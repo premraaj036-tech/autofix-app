@@ -40,7 +40,10 @@ RUN curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
     && chmod +x /tmp/dotnet-install.sh \
     && /tmp/dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet \
     && rm /tmp/dotnet-install.sh \
-    && /usr/share/dotnet/dotnet tool install csharpier --version 0.30.3 --tool-path /usr/share/dotnet/tools
+    && /usr/share/dotnet/dotnet tool install csharpier --version 0.30.3 --tool-path /usr/share/dotnet/tools \
+    && echo "--- DEBUG: contents of /usr/share/dotnet/tools ---" \
+    && ls -la /usr/share/dotnet/tools \
+    && echo "--- DEBUG: PATH is $PATH ---"
 
 WORKDIR /app
 COPY package*.json ./
