@@ -70,6 +70,19 @@ const LINTERS = [
     fix: (files, repoDir) => run(`clang-format -i ${files.map(quote).join(" ")}`, repoDir),
   },
   {
+    language: "C#",
+    match: (f) => f.endsWith(".cs"),
+    fix: (files, repoDir) => {
+      for (const file of files) {
+        try {
+          run(`csharpier format ${quote(file)}`, repoDir);
+        } catch (_) {
+          // non-zero exit can still mean partial success; ignore.
+        }
+      }
+    },
+  },
+  {
     language: "Java",
     match: (f) => f.endsWith(".java"),
     fix: (files, repoDir) => {

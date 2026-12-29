@@ -28,6 +28,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chmod +x /usr/local/bin/ktlint \
     && rm -rf /var/lib/apt/lists/*
 
+# .NET SDK, just so we can install CSharpier (a per-file C# formatter — no .csproj needed,
+# unlike `dotnet format`). This is the heaviest tool here; if it ever makes the build too slow
+# or too big for the free plan, this whole block plus the csharpier LINTERS entry can come out.
+ENV DOTNET_ROOT=/usr/share/dotnet \
+    PATH="${PATH}:/usr/share/dotnet:/usr/share/dotnet/tools" \
+    DOTNET_NOLOGO=true \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+RUN curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+    && chmod +x /tmp/dotnet-install.sh \
+    && /tmp/dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet \
+    && rm /tmp/dotnet-install.sh \
+    && /usr/share/dotnet/dotnet tool install -g csharpier --tool-path /usr/share/dotnet/tools
+
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
