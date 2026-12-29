@@ -76,8 +76,10 @@ const LINTERS = [
       for (const file of files) {
         try {
           run(`csharpier format ${quote(file)}`, repoDir);
-        } catch (_) {
-          // non-zero exit can still mean partial success; ignore.
+        } catch (err) {
+          // TEMPORARY (debugging): surface the real error instead of swallowing it.
+          const details = (err.stderr || err.stdout || err.message || "").toString();
+          throw new Error(`csharpier failed:\n${details}`);
         }
       }
     },
