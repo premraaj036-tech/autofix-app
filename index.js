@@ -72,10 +72,14 @@ const LINTERS = [
   {
     language: "C#",
     match: (f) => f.endsWith(".cs"),
+    // The installed shim for this tool version is named `dotnet-csharpier`, not `csharpier`
+    // (confirmed from the Docker build log's own "You can invoke the tool using the
+    // following command: dotnet-csharpier" line) — that mismatch, not a PATH problem, is why
+    // runtime calls were failing with "csharpier: not found".
     fix: (files, repoDir) => {
       for (const file of files) {
         try {
-          run(`csharpier format ${quote(file)}`, repoDir);
+          run(`dotnet-csharpier format ${quote(file)}`, repoDir);
         } catch (err) {
           // TEMPORARY (debugging): surface the real error instead of swallowing it.
           const details = (err.stderr || err.stdout || err.message || "").toString();
