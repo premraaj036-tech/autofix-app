@@ -15,12 +15,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         php-cli \
         php-mbstring \
         php-xml \
+        openjdk-17-jre-headless \
         curl \
         ca-certificates \
     && pip3 install --break-system-packages black \
     && gem install rubocop --no-document \
     && curl -L https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/releases/download/v3.64.0/php-cs-fixer.phar -o /usr/local/bin/php-cs-fixer \
     && chmod +x /usr/local/bin/php-cs-fixer \
+    && curl -L https://github.com/google/google-java-format/releases/download/v1.22.0/google-java-format-1.22.0-all-deps.jar -o /usr/local/bin/google-java-format.jar \
+    && curl -L https://github.com/pinterest/ktlint/releases/download/1.3.1/ktlint -o /usr/local/bin/ktlint \
+    && chmod +x /usr/local/bin/ktlint \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -65,6 +65,32 @@ const LINTERS = [
     },
   },
   {
+    language: "Java",
+    match: (f) => f.endsWith(".java"),
+    fix: (files, repoDir) => {
+      for (const file of files) {
+        try {
+          run(`java -jar /usr/local/bin/google-java-format.jar --replace ${quote(file)}`, repoDir);
+        } catch (_) {
+          // non-zero exit can still mean partial success; ignore.
+        }
+      }
+    },
+  },
+  {
+    language: "Kotlin",
+    match: (f) => f.endsWith(".kt"),
+    fix: (files, repoDir) => {
+      for (const file of files) {
+        try {
+          run(`ktlint -F ${quote(file)}`, repoDir);
+        } catch (_) {
+          // ktlint exits non-zero when some issues can't be auto-fixed; ignore.
+        }
+      }
+    },
+  },
+  {
     language: "Ruby",
     match: (f) => f.endsWith(".rb"),
     // `-a` auto-corrects what it safely can; rubocop exits non-zero when issues remain
