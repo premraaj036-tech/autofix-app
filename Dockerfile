@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         php-mbstring \
         php-xml \
         openjdk-17-jre-headless \
+        clang-format \
         curl \
         ca-certificates \
     && pip3 install --break-system-packages black \

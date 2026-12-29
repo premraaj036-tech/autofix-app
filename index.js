@@ -65,6 +65,11 @@ const LINTERS = [
     },
   },
   {
+    language: "C/C++",
+    match: (f) => /\.(c|h|cpp|cc|cxx|hpp)$/.test(f),
+    fix: (files, repoDir) => run(`clang-format -i ${files.map(quote).join(" ")}`, repoDir),
+  },
+  {
     language: "Java",
     match: (f) => f.endsWith(".java"),
     fix: (files, repoDir) => {
