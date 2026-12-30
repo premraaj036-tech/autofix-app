@@ -72,22 +72,26 @@ const LINTERS = [
   {
     language: "C#",
     match: (f) => f.endsWith(".cs"),
-    // The installed shim for this tool version is named `dotnet-csharpier`, not `csharpier`
-    // (confirmed from the Docker build log's own "You can invoke the tool using the
-    // following command: dotnet-csharpier" line) — that mismatch, not a PATH problem, is why
-    // runtime calls were failing with "csharpier: not found".
-    // This version's CLI also has no `format` subcommand — it takes the path directly
-    // (confirmed by the real error: "There was no file or directory found at format",
-    // i.e. it tried to treat the literal word "format" as the path).
+    // The installed shim for this tool version is named `dotnet-csharpier`, not `csharpier`,
+    // and this version's CLI takes the path directly (no `format` subcommand).
     fix: (files, repoDir) => {
       for (const file of files) {
         try {
           run(`dotnet-csharpier ${quote(file)}`, repoDir);
-        } catch (err) {
-          // TEMPORARY (debugging): surface the real error instead of swallowing it.
-          const details = (err.stderr || err.stdout || err.message || "").toString();
-          throw new Error(`csharpier failed:\n${details}`);
+        } catch (_) {
+          // non-zero exit can still mean "fixed, but something needs a human"; ignore.
         }
+      }
+    },
+  },
+  {
+    language: "Swift",
+    match: (f) => f.endsWith(".swift"),
+    fix: (files, repoDir) => {
+      try {
+        run(`swift-format format --in-place ${files.map(quote).join(" ")}`, repoDir);
+      } catch (_) {
+        // non-zero exit can still mean partial success; ignore.
       }
     },
   },
