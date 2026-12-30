@@ -1,5 +1,5 @@
 /**
- * autofix-app — Phase 3 (multiple languages).
+ * autofix-app — Phase 3 (multiple languages) + Phase 11 (AI review).
  *
  * On every PR open/update:
  *   1. Create a Check Run (in_progress) — the real Checks-tab UI a plain Action can't make.
@@ -7,6 +7,9 @@
  *   3. For each language this bot knows, auto-fix any matching files.
  *   4. If anything changed, commit + push the fix back to the PR branch.
  *   5. Complete the Check Run with a summary of what happened.
+ *   6. Best-effort: ask Gemini (free tier) for a real code review of the diff — bugs,
+ *      security issues, logic problems — and post it as its own PR comment. This step never
+ *      affects the Check Run above; if it fails, it's just skipped (logged, not surfaced).
  *
  * Adding a language = adding one entry to LINTERS below.
  */
@@ -17,6 +20,78 @@ const os = require("os");
 const path = require("path");
 
 const PRETTIER_BIN = path.join(__dirname, "node_modules", ".bin", "prettier");
+
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-1.5-flash";
+const AI_REVIEW_MARKER = "<!-- autofix-bot:ai-review -->";
+const MAX_DIFF_CHARS = 12000; // keeps us comfortably inside the Gemini free-tier limits
+
+// Pulls the PR's per-file patches from GitHub itself (no need to clone again) and
+// concatenates them, capped at MAX_DIFF_CHARS so a huge PR can't blow the free tier's limits.
+async function buildDiffText(context) {
+  const { data: files } = await context.octokit.pulls.listFiles(
+    context.repo({ pull_number: context.payload.pull_request.number, per_page: 100 })
+  );
+
+  let text = "";
+  for (const file of files) {
+    if (!file.patch) continue; // binary files, or ones too large for GitHub to diff
+    const chunk = `--- ${file.filename} ---\n${file.patch}\n\n`;
+    if (text.length + chunk.length > MAX_DIFF_CHARS) {
+      text += "...(diff truncated — PR too large for the free review)...\n";
+      break;
+    }
+    text += chunk;
+  }
+  return text;
+}
+
+// Sends the diff to Gemini and returns its review text (or null if there's nothing to say).
+async function getAiReview(diffText) {
+  const prompt =
+    "You are a senior code reviewer. Review the following pull request diff. Point out " +
+    "real bugs, security issues, and important logic problems only — skip pure style or " +
+    "formatting nitpicks (a separate bot already auto-formats this PR). Be concise, use " +
+    "bullet points grouped by file, and if nothing significant stands out just say so in " +
+    "one short line.\n\nDiff:\n" +
+    diffText;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    }
+  );
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini API error (${res.status}): ${errText}`);
+  }
+
+  const data = await res.json();
+  const parts = data.candidates?.[0]?.content?.parts;
+  return parts ? parts.map((p) => p.text).join("\n").trim() : null;
+}
+
+// Posts the review as a PR comment, or updates its own previous comment instead of piling up
+// a new one on every push (found via the hidden marker at the top of the comment body).
+async function postOrUpdateAiReview(context, reviewText) {
+  const body = `${AI_REVIEW_MARKER}\n### 🤖 AI review (Gemini)\n\n${reviewText}`;
+  const prNumber = context.payload.pull_request.number;
+
+  const { data: comments } = await context.octokit.issues.listComments(
+    context.repo({ issue_number: prNumber, per_page: 100 })
+  );
+  const existing = comments.find((c) => c.body && c.body.startsWith(AI_REVIEW_MARKER));
+
+  if (existing) {
+    await context.octokit.issues.updateComment(context.repo({ comment_id: existing.id, body }));
+  } else {
+    await context.octokit.issues.createComment(context.repo({ issue_number: prNumber, body }));
+  }
+}
 
 function run(cmd, cwd) {
   return execSync(cmd, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
@@ -235,6 +310,22 @@ module.exports = (app) => {
           },
         })
       );
+
+      // Best-effort AI review — entirely separate from the Check Run above. Any failure
+      // here (bad/missing key, rate limit, network) is only logged, never surfaced to the PR.
+      if (GEMINI_API_KEY) {
+        try {
+          const diffText = await buildDiffText(context);
+          if (diffText.trim()) {
+            const review = await getAiReview(diffText);
+            if (review) {
+              await postOrUpdateAiReview(context, review);
+            }
+          }
+        } catch (err) {
+          console.error("AI review failed:", err.message || err);
+        }
+      }
     }
   );
 };
