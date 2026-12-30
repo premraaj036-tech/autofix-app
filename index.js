@@ -22,7 +22,7 @@ const path = require("path");
 const PRETTIER_BIN = path.join(__dirname, "node_modules", ".bin", "prettier");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-1.5-flash";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
 const AI_REVIEW_MARKER = "<!-- autofix-bot:ai-review -->";
 const MAX_DIFF_CHARS = 12000; // keeps us comfortably inside the Gemini free-tier limits
 
@@ -67,12 +67,36 @@ async function getAiReview(diffText) {
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Gemini API error (${res.status}): ${errText}`);
+    // Google retires model names often; if this one's gone, fetch the real current list
+    // instead of guessing again — saves a round trip of deploy-and-check.
+    let extra = "";
+    if (res.status === 404) {
+      extra = `\nCurrently available models: ${await listAvailableModels()}`;
+    }
+    throw new Error(`Gemini API error (${res.status}): ${errText}${extra}`);
   }
 
   const data = await res.json();
   const parts = data.candidates?.[0]?.content?.parts;
   return parts ? parts.map((p) => p.text).join("\n").trim() : null;
+}
+
+// Only called when the configured model 404s — lists every model this key can actually use
+// for generateContent right now, so the fix is a one-line env var change, not another guess.
+async function listAvailableModels() {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}`
+    );
+    if (!res.ok) return "(couldn't list models)";
+    const data = await res.json();
+    const names = (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m) => m.name.replace("models/", ""));
+    return names.join(", ") || "(none found)";
+  } catch (_) {
+    return "(couldn't list models)";
+  }
 }
 
 // Posts the review as a PR comment, or updates its own previous comment instead of piling up
