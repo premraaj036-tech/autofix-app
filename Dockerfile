@@ -1,11 +1,17 @@
 # Swift — instead of installing the ~1GB+ official Swift toolchain ourselves (which would
 # risk blowing out build time/size on the free Render plan), we borrow the already-built
-# `swift-format` binary from a small, prebuilt community image. Only that one binary file
-# crosses into our final image below — nothing else from this image does.
+# `swift-format` binary from a small, prebuilt community image. That image has no shell of
+# its own (confirmed: "/bin/sh: no such file or directory"), so we can't `find` inside it
+# directly — instead we copy its whole filesystem into a tiny Alpine stage that *does* have
+# a shell, locate the binary there, and only that one file crosses into our final image below.
 FROM mtgto/swift-format:6.2 AS swiftformat-src
-RUN find / -xdev -maxdepth 6 -iname 'swift-format' -type f -perm -u+x 2>/dev/null | head -n 1 > /tmp/swiftformat-path \
+
+FROM alpine:3.20 AS swiftformat-finder
+COPY --from=swiftformat-src / /rootfs
+RUN find /rootfs -maxdepth 8 -iname 'swift-format' -type f 2>/dev/null | head -n 1 > /tmp/swiftformat-path \
     && test -s /tmp/swiftformat-path \
     && cp "$(cat /tmp/swiftformat-path)" /swift-format-bin \
+    && chmod +x /swift-format-bin \
     && echo "--- DEBUG: swift-format found at $(cat /tmp/swiftformat-path) ---"
 
 # Node (for the Probot app itself) + the extra language tools autofix-bot needs to
@@ -52,8 +58,8 @@ RUN curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
     && rm /tmp/dotnet-install.sh \
     && /usr/share/dotnet/dotnet tool install csharpier --version 0.30.3 --tool-path /usr/share/dotnet/tools
 
-# Swift: copy over just the single swift-format binary built in the stage above.
-COPY --from=swiftformat-src /swift-format-bin /usr/local/bin/swift-format
+# Swift: copy over just the single swift-format binary found in the stage above.
+COPY --from=swiftformat-finder /swift-format-bin /usr/local/bin/swift-format
 RUN chmod +x /usr/local/bin/swift-format
 
 WORKDIR /app
