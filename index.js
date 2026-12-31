@@ -46,7 +46,11 @@ async function buildDiffText(context) {
   return text;
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 // Sends the diff to Gemini and returns its review text (or null if there's nothing to say).
+// Retries a few times on 503 ("model overloaded") — a transient, Google-side condition that
+// has nothing to do with our code and usually clears within a few seconds.
 async function getAiReview(diffText) {
   const prompt =
     "You are a senior code reviewer. Review the following pull request diff. Point out " +
@@ -56,30 +60,47 @@ async function getAiReview(diffText) {
     "one short line.\n\nDiff:\n" +
     diffText;
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-    }
-  );
+  const maxAttempts = 4;
+  let lastErrText = "";
+  let lastStatus = 0;
 
-  if (!res.ok) {
-    const errText = await res.text();
-    // Google retires model names often; if this one's gone, fetch the real current list
-    // instead of guessing again — saves a round trip of deploy-and-check.
-    let extra = "";
-    if (res.status === 404) {
-      extra = `\nCurrently available models: ${await listAvailableModels()}`;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      }
+    );
+
+    if (res.ok) {
+      const data = await res.json();
+      const parts = data.candidates?.[0]?.content?.parts;
+      return parts ? parts.map((p) => p.text).join("\n").trim() : null;
     }
-    throw new Error(`Gemini API error (${res.status}): ${errText}${extra}`);
+
+    lastErrText = await res.text();
+    lastStatus = res.status;
+
+    // 503 = model temporarily overloaded on Google's side; 429 = rate limited.
+    // Both are worth a short wait and retry; anything else, fail immediately.
+    if ((res.status === 503 || res.status === 429) && attempt < maxAttempts) {
+      await sleep(attempt * 3000); // 3s, 6s, 9s
+      continue;
+    }
+    break;
   }
 
-  const data = await res.json();
-  const parts = data.candidates?.[0]?.content?.parts;
-  return parts ? parts.map((p) => p.text).join("\n").trim() : null;
+  // Google retires model names often; if this one's gone, fetch the real current list
+  // instead of guessing again — saves a round trip of deploy-and-check.
+  let extra = "";
+  if (lastStatus === 404) {
+    extra = `\nCurrently available models: ${await listAvailableModels()}`;
+  }
+  throw new Error(`Gemini API error (${lastStatus}): ${lastErrText}${extra}`);
 }
+
 
 // Only called when the configured model 404s — lists every model this key can actually use
 // for generateContent right now, so the fix is a one-line env var change, not another guess.
