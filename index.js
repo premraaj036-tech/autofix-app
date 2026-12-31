@@ -395,7 +395,18 @@ module.exports = (app) => {
             }
           }
         } catch (err) {
+          // Extra detail (status + which API call + token's scopes) so the real cause is
+          // visible in Render logs directly, instead of guessing again.
           console.error("AI review failed:", err.message || err);
+          console.error(
+            "AI review failed — detail:",
+            JSON.stringify({
+              status: err.status,
+              url: err.request?.url,
+              method: err.request?.method,
+              responseHeaders: err.response?.headers,
+            })
+          );
         }
       }
     }
