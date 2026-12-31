@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>autofix-bot — free auto-format + AI code review for GitHub PRs</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #2ea043;
+    --accent-hover: #3fb950;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 56px 20px 80px; }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 20px;
+  }
+  h1 { font-size: 32px; margin: 0 0 8px; }
+  p.tagline { color: var(--muted); font-size: 17px; margin: 0 0 28px; }
+  .cta {
+    display: inline-block;
+    background: var(--accent);
+    color: #fff;
+    text-decoration: none;
+    font-weight: 600;
+    padding: 12px 24px;
+    border-radius: 8px;
+    font-size: 15px;
+  }
+  .cta:hover { background: var(--accent-hover); }
+  .cta-row { margin-bottom: 44px; }
+  .cta-row a.secondary {
+    color: var(--muted);
+    text-decoration: none;
+    margin-left: 16px;
+    font-size: 14px;
+  }
+  .cta-row a.secondary:hover { color: var(--text); }
+  section { margin-bottom: 44px; }
+  h2 { font-size: 20px; margin: 0 0 16px; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li {
+    display: flex;
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .steps .num {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .langs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .langs span {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  footer {
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">v1.0.0 · free</span>
+    <h1>🤖 autofix-bot</h1>
+    <p class="tagline">
+      Open a pull request. Get your code auto-formatted and a real AI code review —
+      both for free, both in under a minute.
+    </p>
+
+    <div class="cta-row">
+      <a class="cta" href="https://github.com/apps/autofix-bot-code">Install on GitHub →</a>
+      <a class="secondary" href="https://github.com/premraaj036-tech/autofix-app">View source</a>
+    </div>
+
+    <section>
+      <h2>What it does</h2>
+      <div class="card">
+        <p style="margin:0 0 12px">On every pull request, autofix-bot:</p>
+        <ul style="margin:0; padding-left: 20px; color: var(--muted)">
+          <li>Auto-formats changed files in 15 languages, and pushes the fix straight to your PR branch</li>
+          <li>Posts a real AI code review comment (powered by Google Gemini, free tier) that flags actual bugs, security issues, and logic problems — not just style nits</li>
+          <li>Shows both as proper GitHub Checks, right in the PR's Checks tab</li>
+        </ul>
+      </div>
+    </section>
+
+    <section>
+      <h2>How to use it</h2>
+      <ul class="steps">
+        <li><span class="num">1</span><span>Click <strong>Install on GitHub</strong> above and choose the repositories you want it on.</span></li>
+        <li><span class="num">2</span><span>Open (or update) a pull request as you normally would — nothing else to configure.</span></li>
+        <li><span class="num">3</span><span>Within a minute, autofix-bot pushes a formatting commit (if needed) and comments with its AI review.</span></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Supported languages</h2>
+      <div class="langs">
+        <span>Python</span><span>JavaScript</span><span>TypeScript</span><span>JSON</span>
+        <span>CSS / SCSS</span><span>Go</span><span>Ruby</span><span>PHP</span>
+        <span>Java</span><span>Kotlin</span><span>C</span><span>C++</span>
+        <span>C#</span><span>Swift</span>
+      </div>
+    </section>
+
+    <footer>
+      Built by <a href="https://github.com/premraaj036-tech">premraaj036-tech</a>.
+      Questions or issues? <a href="https://github.com/premraaj036-tech/autofix-app/issues">Open one on GitHub</a>.
+    </footer>
+  </div>
+</body>
+</html>
