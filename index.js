@@ -23,6 +23,9 @@ const PRETTIER_BIN = path.join(__dirname, "node_modules", ".bin", "prettier");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+// Tried only if GEMINI_MODEL stays overloaded through all its retries — a lighter, usually
+// less-contended model, so one busy model doesn't block every review.
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
 const AI_REVIEW_MARKER = "<!-- autofix-bot:ai-review -->";
 const MAX_DIFF_CHARS = 12000; // keeps us comfortably inside the Gemini free-tier limits
 
@@ -48,25 +51,15 @@ async function buildDiffText(context) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Sends the diff to Gemini and returns its review text (or null if there's nothing to say).
-// Retries a few times on 503 ("model overloaded") — a transient, Google-side condition that
-// has nothing to do with our code and usually clears within a few seconds.
-async function getAiReview(diffText) {
-  const prompt =
-    "You are a senior code reviewer. Review the following pull request diff. Point out " +
-    "real bugs, security issues, and important logic problems only — skip pure style or " +
-    "formatting nitpicks (a separate bot already auto-formats this PR). Be concise, use " +
-    "bullet points grouped by file, and if nothing significant stands out just say so in " +
-    "one short line.\n\nDiff:\n" +
-    diffText;
-
-  const maxAttempts = 4;
+// One model, a few retries on transient overload. Returns the review text, or throws
+// with { status, errText } attached so the caller can decide whether to try a fallback model.
+async function callGemini(model, prompt, maxAttempts) {
   let lastErrText = "";
   let lastStatus = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -92,13 +85,47 @@ async function getAiReview(diffText) {
     break;
   }
 
-  // Google retires model names often; if this one's gone, fetch the real current list
-  // instead of guessing again — saves a round trip of deploy-and-check.
-  let extra = "";
-  if (lastStatus === 404) {
-    extra = `\nCurrently available models: ${await listAvailableModels()}`;
+  const err = new Error(`Gemini API error (${lastStatus}): ${lastErrText}`);
+  err.status = lastStatus;
+  err.errText = lastErrText;
+  throw err;
+}
+
+// Sends the diff to Gemini and returns its review text (or null if there's nothing to say).
+// Tries GEMINI_MODEL first (with retries on transient overload); if that stays overloaded
+// through every retry, falls back to a second, usually-less-busy model before giving up.
+async function getAiReview(diffText) {
+  const prompt =
+    "You are a senior code reviewer. Review the following pull request diff. Point out " +
+    "real bugs, security issues, and important logic problems only — skip pure style or " +
+    "formatting nitpicks (a separate bot already auto-formats this PR). Be concise, use " +
+    "bullet points grouped by file, and if nothing significant stands out just say so in " +
+    "one short line.\n\nDiff:\n" +
+    diffText;
+
+  try {
+    return await callGemini(GEMINI_MODEL, prompt, 4);
+  } catch (primaryErr) {
+    const overloaded = primaryErr.status === 503 || primaryErr.status === 429;
+    if (!overloaded || !GEMINI_FALLBACK_MODEL || GEMINI_FALLBACK_MODEL === GEMINI_MODEL) {
+      // Google retires model names often; if this one's gone, fetch the real current list
+      // instead of guessing again — saves a round trip of deploy-and-check.
+      let extra = "";
+      if (primaryErr.status === 404) {
+        extra = `\nCurrently available models: ${await listAvailableModels()}`;
+      }
+      throw new Error(`${primaryErr.message}${extra}`);
+    }
+
+    try {
+      return await callGemini(GEMINI_FALLBACK_MODEL, prompt, 2);
+    } catch (fallbackErr) {
+      throw new Error(
+        `Gemini API error: primary model (${GEMINI_MODEL}) overloaded after retries; ` +
+          `fallback model (${GEMINI_FALLBACK_MODEL}) also failed: ${fallbackErr.message}`
+      );
+    }
   }
-  throw new Error(`Gemini API error (${lastStatus}): ${lastErrText}${extra}`);
 }
 
 
