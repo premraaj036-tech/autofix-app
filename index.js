@@ -1,5 +1,6 @@
 /**
- * autofix-app — Phase 3 (multiple languages) + Phase 11 (AI review).
+ * autofix-app — Phase 3 (multiple languages) + Phase 11 (AI review) + Phase 12
+ * (inline "commit suggestion" comments).
  *
  * On every PR open/update:
  *   1. Create a Check Run (in_progress) — the real Checks-tab UI a plain Action can't make.
@@ -8,8 +9,10 @@
  *   4. If anything changed, commit + push the fix back to the PR branch.
  *   5. Complete the Check Run with a summary of what happened.
  *   6. Best-effort: ask Gemini (free tier) for a real code review of the diff — bugs,
- *      security issues, logic problems — and post it as its own PR comment. This step never
- *      affects the Check Run above; if it fails, it's just skipped (logged, not surfaced).
+ *      security issues, logic problems — and post it as a real PR review, with inline
+ *      one-click "Commit suggestion" blocks wherever it can confidently anchor a fix to an
+ *      exact line. This step never affects the Check Run above; if it fails, it's just
+ *      skipped (logged, not surfaced).
  *
  * Adding a language = adding one entry to LINTERS below.
  */
@@ -26,27 +29,63 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
 // Tried only if GEMINI_MODEL stays overloaded through all its retries — a lighter, usually
 // less-contended model, so one busy model doesn't block every review.
 const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
-const AI_REVIEW_MARKER = "<!-- autofix-bot:ai-review -->";
 const MAX_DIFF_CHARS = 12000; // keeps us comfortably inside the Gemini free-tier limits
 
-// Pulls the PR's per-file patches from GitHub itself (no need to clone again) and
-// concatenates them, capped at MAX_DIFF_CHARS so a huge PR can't blow the free tier's limits.
-async function buildDiffText(context) {
+// Walks one file's unified-diff patch and prefixes every line that exists in the *new* file
+// (context lines + additions) with its real line number, so the model can point at an exact
+// line without us having to re-derive it from the hunk headers ourselves later.
+function annotatePatch(patch) {
+  const lines = new Set(); // every new-file line number GitHub will actually let us comment on
+  const out = [];
+  let newLine = 0;
+
+  for (const raw of patch.split("\n")) {
+    const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      newLine = parseInt(hunk[1], 10);
+      out.push(raw);
+      continue;
+    }
+    if (raw.startsWith("\\")) {
+      out.push(raw); // e.g. "\ No newline at end of file" — not a real code line
+      continue;
+    }
+    if (raw.startsWith("-")) {
+      out.push(raw); // removed line — doesn't exist in the new file, so no line number
+      continue;
+    }
+    out.push(`${newLine}: ${raw}`);
+    lines.add(newLine);
+    newLine++;
+  }
+  return { annotated: out.join("\n"), lines };
+}
+
+// Pulls the PR's per-file patches from GitHub itself (no need to clone again), annotates each
+// with real line numbers, and concatenates them, capped at MAX_DIFF_CHARS so a huge PR can't
+// blow the free tier's limits. Also returns, per file, the set of line numbers that are
+// actually commentable — used later to reject any line number the model gets wrong.
+async function buildAnnotatedDiff(context) {
   const { data: files } = await context.octokit.pulls.listFiles(
     context.repo({ pull_number: context.payload.pull_request.number, per_page: 100 })
   );
 
   let text = "";
+  const validLines = new Map(); // filename -> Set<line number>
+
   for (const file of files) {
     if (!file.patch) continue; // binary files, or ones too large for GitHub to diff
-    const chunk = `--- ${file.filename} ---\n${file.patch}\n\n`;
+    const { annotated, lines } = annotatePatch(file.patch);
+    validLines.set(file.filename, lines);
+
+    const chunk = `--- ${file.filename} ---\n${annotated}\n\n`;
     if (text.length + chunk.length > MAX_DIFF_CHARS) {
       text += "...(diff truncated — PR too large for the free review)...\n";
       break;
     }
     text += chunk;
   }
-  return text;
+  return { diffText: text, validLines };
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,18 +130,10 @@ async function callGemini(model, prompt, maxAttempts) {
   throw err;
 }
 
-// Sends the diff to Gemini and returns its review text (or null if there's nothing to say).
-// Tries GEMINI_MODEL first (with retries on transient overload); if that stays overloaded
-// through every retry, falls back to a second, usually-less-busy model before giving up.
-async function getAiReview(diffText) {
-  const prompt =
-    "You are a senior code reviewer. Review the following pull request diff. Point out " +
-    "real bugs, security issues, and important logic problems only — skip pure style or " +
-    "formatting nitpicks (a separate bot already auto-formats this PR). Be concise, use " +
-    "bullet points grouped by file, and if nothing significant stands out just say so in " +
-    "one short line.\n\nDiff:\n" +
-    diffText;
-
+// Calls Gemini with the configured model (retrying on transient overload); if that model is
+// still overloaded after every retry, falls back to a second, usually-less-busy model. Shared
+// by the structured review below — this part of the retry/fallback behavior is unchanged.
+async function callGeminiWithFallback(prompt) {
   try {
     return await callGemini(GEMINI_MODEL, prompt, 4);
   } catch (primaryErr) {
@@ -128,6 +159,50 @@ async function getAiReview(diffText) {
   }
 }
 
+// Asks Gemini for a structured review: a short overall summary plus a list of concrete issues,
+// each anchored to an exact line number taken straight from the annotated diff, with a
+// ready-to-commit replacement for that line — this is what lets GitHub render a one-click
+// "Commit suggestion" button instead of just a comment someone has to apply by hand.
+async function getStructuredReview(diffText) {
+  const prompt =
+    "You are a senior code reviewer. Below is a pull request diff where every line that " +
+    'exists in the new file is prefixed with "LINE_NUMBER: ". Review it for real bugs, ' +
+    "security issues, and important logic problems only — skip pure style or formatting " +
+    "nitpicks (a separate bot already auto-formats this PR).\n\n" +
+    "Respond with ONLY a single JSON object — no markdown code fences, no extra text — in " +
+    "exactly this shape:\n" +
+    '{"summary": "one or two sentence overview, or \'No significant issues found.\' if clean", ' +
+    '"issues": [{"file": "path exactly as shown", "line": <the exact LINE_NUMBER from that ' +
+    'file\'s diff>, "issue": "short description of the problem", "suggestion": "the corrected ' +
+    'code for just that one line, as plain code, no markdown fences"}]}\n\n' +
+    "Only include an issue when you are confident about both the file and the exact line " +
+    "number. Include at most 6 issues. If nothing significant stands out, return an empty " +
+    "issues array.\n\nDiff:\n" +
+    diffText;
+
+  const raw = await callGeminiWithFallback(prompt);
+  if (!raw) return null;
+
+  // Gemini sometimes wraps JSON in ```json fences despite the instruction not to — strip
+  // those if present rather than failing to parse.
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/, "");
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return {
+      summary: typeof parsed.summary === "string" ? parsed.summary : "",
+      issues: Array.isArray(parsed.issues) ? parsed.issues : [],
+    };
+  } catch (_) {
+    // Model didn't follow the format — show its raw text as the summary instead of losing
+    // the review entirely; just no inline suggestions this time.
+    return { summary: raw, issues: [] };
+  }
+}
+
 
 // Only called when the configured model 404s — lists every model this key can actually use
 // for generateContent right now, so the fix is a one-line env var change, not another guess.
@@ -147,22 +222,40 @@ async function listAvailableModels() {
   }
 }
 
-// Posts the review as a PR comment, or updates its own previous comment instead of piling up
-// a new one on every push (found via the hidden marker at the top of the comment body).
-async function postOrUpdateAiReview(context, reviewText) {
-  const body = `${AI_REVIEW_MARKER}\n### 🤖 AI review (Gemini)\n\n${reviewText}`;
-  const prNumber = context.payload.pull_request.number;
+// Posts the review as a real GitHub PR review: a top-level summary, plus — for every issue we
+// can confidently anchor to an exact, real line in the diff — an inline "suggestion" block,
+// which GitHub renders with its own one-click "Commit suggestion" button. An issue whose line
+// number doesn't match a real commentable line is skipped rather than guessed at, since a bad
+// line number would just make the whole review call fail.
+async function postAiReview(context, result, validLines) {
+  const pr = context.payload.pull_request;
+  const comments = [];
 
-  const { data: comments } = await context.octokit.issues.listComments(
-    context.repo({ issue_number: prNumber, per_page: 100 })
-  );
-  const existing = comments.find((c) => c.body && c.body.startsWith(AI_REVIEW_MARKER));
+  for (const issue of result.issues) {
+    const lines = validLines.get(issue.file);
+    if (!lines || !issue.line || !lines.has(issue.line) || !issue.suggestion) continue;
 
-  if (existing) {
-    await context.octokit.issues.updateComment(context.repo({ comment_id: existing.id, body }));
-  } else {
-    await context.octokit.issues.createComment(context.repo({ issue_number: prNumber, body }));
+    comments.push({
+      path: issue.file,
+      line: issue.line,
+      side: "RIGHT",
+      body: `**${issue.issue || "Suggested fix"}**\n\`\`\`suggestion\n${issue.suggestion}\n\`\`\``,
+    });
   }
+
+  const body =
+    "### 🤖 AI review (Gemini)\n\n" +
+    (result.summary || (comments.length ? "" : "No significant issues found."));
+
+  await context.octokit.pulls.createReview(
+    context.repo({
+      pull_number: pr.number,
+      commit_id: pr.head.sha,
+      event: "COMMENT",
+      body,
+      comments,
+    })
+  );
 }
 
 function run(cmd, cwd) {
@@ -387,11 +480,11 @@ module.exports = (app) => {
       // here (bad/missing key, rate limit, network) is only logged, never surfaced to the PR.
       if (GEMINI_API_KEY) {
         try {
-          const diffText = await buildDiffText(context);
+          const { diffText, validLines } = await buildAnnotatedDiff(context);
           if (diffText.trim()) {
-            const review = await getAiReview(diffText);
-            if (review) {
-              await postOrUpdateAiReview(context, review);
+            const result = await getStructuredReview(diffText);
+            if (result && (result.summary || result.issues.length)) {
+              await postAiReview(context, result, validLines);
             }
           }
         } catch (err) {
