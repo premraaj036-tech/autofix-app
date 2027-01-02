@@ -391,7 +391,15 @@ function listAllFiles(dir) {
   return results;
 }
 
-module.exports = (app) => {
+module.exports = (app, { getRouter }) => {
+  // Probot's own server always redirects "/" to its built-in "/probot" status page unless a
+  // route is registered for "/" first — this is that route, serving our own landing page
+  // instead (static/index.html) so visitors see what the app does, not Probot's default page.
+  const router = getRouter();
+  router.get("/", (req, res) => {
+    res.sendFile(path.join(__dirname, "static", "index.html"));
+  });
+
   app.on(
     ["pull_request.opened", "pull_request.synchronize", "pull_request.reopened"],
     async (context) => {
