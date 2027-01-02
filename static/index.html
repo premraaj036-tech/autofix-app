@@ -216,6 +216,36 @@
     font-size: 13px; font-weight: 700; color: var(--accent);
   }
   .steps span.txt { padding-top: 3px; color: #d5dbe4; }
+  .steps li { padding-bottom: 6px; }
+  .tip {
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent2);
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+
+  /* faq */
+  .faq { display: grid; gap: 10px; }
+  .faq details {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+  }
+  .faq summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14.5px;
+    list-style: none;
+  }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::before { content: "▸ "; color: var(--accent); }
+  .faq details[open] summary::before { content: "▾ "; }
+  .faq p { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); }
 
   /* languages */
   .langs { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -308,12 +338,71 @@
     </section>
 
     <section>
-      <h2>How to use it</h2>
+      <h2>Getting started — step by step</h2>
       <ul class="steps">
-        <li><span class="num">1</span><span class="txt">Click <b>Install on GitHub</b> above and choose the repositories you want it on.</span></li>
-        <li><span class="num">2</span><span class="txt">Open (or update) a pull request as you normally would — nothing else to configure.</span></li>
-        <li><span class="num">3</span><span class="txt">Within a minute, autofix-bot pushes a formatting commit (if needed) and comments with its AI review.</span></li>
+        <li>
+          <span class="num">1</span>
+          <span class="txt">
+            <b>Install the app.</b> Click <b>Install on GitHub</b> at the top of this page.
+            GitHub will ask which account to install it on, then whether to run it on
+            <i>all</i> your repositories or only ones you pick — choose whichever you prefer.
+            <div class="tip">No code changes, no config file, no secrets to set up on your side.</div>
+          </span>
+        </li>
+        <li>
+          <span class="num">2</span>
+          <span class="txt">
+            <b>Open a pull request.</b> Just work the way you always do — create a branch,
+            make changes, open a PR against any branch autofix-bot can see.
+          </span>
+        </li>
+        <li>
+          <span class="num">3</span>
+          <span class="txt">
+            <b>Check the "Checks" tab, ~30–60 seconds later.</b> You'll see a check named
+            <b>autofix-bot</b>. If it found style issues it knew how to fix, it already
+            pushed a new commit to your branch fixing them — pull before you keep working.
+          </span>
+        </li>
+        <li>
+          <span class="num">4</span>
+          <span class="txt">
+            <b>Read the AI review comment.</b> Look lower in the PR's conversation — a
+            comment titled <b>🤖 AI review (Gemini)</b> lists real problems it found. Where
+            it's confident about the exact fix, it leaves an inline suggestion on that line
+            with GitHub's native <b>Commit suggestion</b> button — click it, no copy-pasting.
+          </span>
+        </li>
+        <li>
+          <span class="num">5</span>
+          <span class="txt">
+            <b>That's it.</b> It re-runs automatically on every new push to the PR, so you'll
+            see it update as you keep committing.
+          </span>
+        </li>
       </ul>
+    </section>
+
+    <section>
+      <h2>FAQ</h2>
+      <div class="faq">
+        <details>
+          <summary>Does it cost anything?</summary>
+          <p>No. Formatting runs locally in the bot; the AI review uses Google Gemini's free tier. Nothing to pay, no card required.</p>
+        </details>
+        <details>
+          <summary>What permissions does it need, and why?</summary>
+          <p>Read/write on code (to push the formatting commit), checks (to show the Checks-tab result), and pull requests/issues (to post the review comment). It never touches anything outside the repos you select.</p>
+        </details>
+        <details>
+          <summary>What if it finds nothing to fix?</summary>
+          <p>The check just passes with "already clean" — no commit, no noise. Same for the AI review: if nothing stands out, it says so in one line instead of inventing issues.</p>
+        </details>
+        <details>
+          <summary>Can I remove it later?</summary>
+          <p>Yes — uninstall any time from your GitHub account's <a href="https://github.com/settings/installations">Settings → Applications</a>. No trace is left in your repo.</p>
+        </details>
+      </div>
     </section>
 
     <section>
