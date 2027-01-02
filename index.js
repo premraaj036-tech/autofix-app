@@ -392,11 +392,11 @@ function listAllFiles(dir) {
 }
 
 module.exports = (app, { getRouter }) => {
-  // Probot's own server always redirects "/" to its built-in "/probot" status page unless a
-  // route is registered for "/" first — this is that route, serving our own landing page
-  // instead (static/index.html) so visitors see what the app does, not Probot's default page.
+  // Probot's own server registers a redirect for "/" to its built-in "/probot" status page
+  // before this app loads, so a route added here for "/" never actually wins. Serving the real
+  // landing page at its own path instead — share *this* URL ("/site"), not the bare domain.
   const router = getRouter();
-  router.get("/", (req, res) => {
+  router.get("/site", (req, res) => {
     res.sendFile(path.join(__dirname, "static", "index.html"));
   });
 
